@@ -8,13 +8,45 @@ const isTopmost = (el) => {
     return all.length > 0 && all[all.length - 1] === el;
 };
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export const Modal = ({ title, onClose, children, footer, width = 560 }) => {
     const ref = useRef(null);
+    // 첫 렌더 때(자식이 포커스를 가져가기 전) 열기 전 요소를 기억해 두었다가 닫을 때 돌려준다.
+    const returnFocusRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+
+    useEffect(() => {
+        const box = ref.current?.querySelector('.modal');
+        if (box && !box.contains(document.activeElement)) {
+            box.querySelector(FOCUSABLE)?.focus();
+        }
+        const back = returnFocusRef.current;
+        return () => {
+            if (back && typeof back.focus === 'function' && document.contains(back)) back.focus();
+        };
+    }, []);
+
     useEffect(() => {
         const onKey = (e) => {
-            if (e.key === 'Escape' && isTopmost(ref.current)) {
+            if (!isTopmost(ref.current)) return;
+            if (e.key === 'Escape') {
                 e.stopPropagation();
                 onClose?.();
+                return;
+            }
+            if (e.key === 'Tab') {
+                // 포커스 가두기: 모달 안에서만 Tab이 돈다.
+                const items = Array.from(ref.current.querySelectorAll(FOCUSABLE)).filter(el => el.offsetParent !== null);
+                if (!items.length) return;
+                const first = items[0];
+                const last = items[items.length - 1];
+                if (e.shiftKey && (document.activeElement === first || !ref.current.contains(document.activeElement))) {
+                    e.preventDefault();
+                    last.focus();
+                } else if (!e.shiftKey && (document.activeElement === last || !ref.current.contains(document.activeElement))) {
+                    e.preventDefault();
+                    first.focus();
+                }
             }
         };
         window.addEventListener('keydown', onKey);

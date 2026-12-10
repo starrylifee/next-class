@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Download, Upload, X, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { downloadClassForm, parseClassForms } from '../hwpx/index.js';
 import { nextStudentId } from './constants.js';
@@ -27,17 +27,22 @@ const describeEntries = (entries, config, students, currentYear) => {
         const existing = en.classNum ? students.filter(s => s.originalClass === en.classNum).length : 0;
         const boys = (en.students || []).filter(s => s.gender === 'M').length;
         const girls = (en.students || []).length - boys;
-        return { ...en, blocked, warns, existing, boys, girls };
+        // 이미 명단이 있는 반은 기본으로 건너뛴다.
+        const mode = en.mode || (existing > 0 ? 'skip' : 'replace');
+        return { ...en, blocked, warns, existing, boys, girls, mode };
     });
 };
 
-const FormPanel = ({ config, setConfig, students, commit, toast, defaultClass, currentYear }) => {
+const FormPanel = ({ config, setConfig, students, commit, toast, setConfirm, defaultClass, currentYear }) => {
     const [formClass, setFormClass] = useState(defaultClass);
     const [entries, setEntries] = useState([]);
     const [busy, setBusy] = useState(false);
     const [dragging, setDragging] = useState(false);
     const [appliedNote, setAppliedNote] = useState(false);
     const fileRef = useRef(null);
+
+    // 입력 탭에서 보고 있는 반을 따라간다.
+    useEffect(() => { setFormClass(defaultClass); }, [defaultClass]);
 
     const classNums = Array.from({ length: config.totalCurrentClasses }, (_, i) => i + 1);
     const described = describeEntries(entries, config, students, currentYear);
@@ -86,7 +91,7 @@ const FormPanel = ({ config, setConfig, students, commit, toast, defaultClass, c
             const parsed = await parseClassForms(hwpx);
             setEntries(prev => [
                 ...prev,
-                ...parsed.map(p => ({ ...p, key: ++entrySeq, mode: 'replace' })),
+                ...parsed.map(p => ({ ...p, key: ++entrySeq, mode: null })),
             ]);
             setAppliedNote(false);
         } catch (e) {
@@ -101,8 +106,7 @@ const FormPanel = ({ config, setConfig, students, commit, toast, defaultClass, c
 
     const ready = described.filter(en => !en.blocked && !(en.existing > 0 && en.mode === 'skip'));
 
-    const apply = () => {
-        if (!ready.length) return;
+    const doApply = () => {
         commit(prev => {
             let next = prev;
             let id = nextStudentId(prev);
@@ -135,6 +139,27 @@ const FormPanel = ({ config, setConfig, students, commit, toast, defaultClass, c
         setAppliedNote(true);
     };
 
+    const apply = () => {
+        if (!ready.length) return;
+        const replacing = ready.filter(en => en.existing > 0);
+        if (!replacing.length) {
+            doApply();
+            return;
+        }
+        const classes = replacing.map(en => en.classNum);
+        const lost = students.filter(s => classes.includes(s.originalClass));
+        const pins = lost.filter(s => s.manualClass).length;
+        setConfirm({
+            title: '기존 명단을 바꿀까요?',
+            message: `${classes.map(c => `${c}반`).join('·')}에 있던 ${lost.length}명이 사라지고 파일 명단으로 바뀌어요.`
+                + (pins ? ` 직접 옮겨 둔 ${pins}명의 고정도 풀려요.` : '')
+                + ' 반영한 뒤에도 [되돌리기]로 돌아올 수 있어요.',
+            confirmLabel: '바꿔서 반영하기',
+            danger: true,
+            onConfirm: () => { setConfirm(null); doApply(); },
+        });
+    };
+
     // 반별 제출 현황
     const statusFor = (c) => {
         const en = described.find(x => x.classNum === c && !x.blocked);
@@ -158,13 +183,13 @@ const FormPanel = ({ config, setConfig, students, commit, toast, defaultClass, c
                 <div className="row-gap">
                     <select
                         className="select"
-                        value={formClass}
+                        value={Math.min(formClass, config.totalCurrentClasses)}
                         onChange={(e) => setFormClass(parseInt(e.target.value, 10))}
                         aria-label="양식을 받을 반"
                     >
                         {classNums.map(c => <option key={c} value={c}>{c}반</option>)}
                     </select>
-                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => downloadOne(formClass)}>
+                    <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => downloadOne(Math.min(formClass, config.totalCurrentClasses))}>
                         <Download size={16} /> 양식 받기
                     </button>
                 </div>
@@ -254,8 +279,8 @@ const FormPanel = ({ config, setConfig, students, commit, toast, defaultClass, c
                                             value={en.mode}
                                             onChange={(e) => updateEntry(en.key, { mode: e.target.value })}
                                         >
-                                            <option value="replace">새 명단으로 바꾸기</option>
                                             <option value="skip">건너뛰기</option>
+                                            <option value="replace">새 명단으로 바꾸기</option>
                                         </select>
                                     </div>
                                 )}

@@ -816,6 +816,66 @@ button:disabled {
 }
 .toast-action:hover { background: rgba(255, 255, 255, 0.1); }
 
+.menu-sep { height: 1px; margin: 0.3rem 0.2rem; background: var(--border); }
+
+/* 다른 탭에서 인쇄하면 이 한 줄만 나온다 */
+.print-hint { display: none; }
+
+/* 결과 탭 점검 상자 */
+.check-box {
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #f0d3a1;
+  border-radius: var(--radius);
+  background: var(--warn-weak);
+  color: var(--warn);
+  font-size: 0.9375rem;
+}
+.check-box summary { display: flex; align-items: center; gap: 0.4rem; font-weight: 700; cursor: pointer; }
+.check-box ul { margin: 0.4rem 0 0.1rem 1.4rem; color: #6b4206; }
+.preview-area.has-checks { height: calc(100vh - 300px); }
+
+/* 도움말 */
+.help-heading { font-size: 1.0625rem; margin: 0 0 0.5rem; }
+.help-heading:not(:first-child) { margin-top: 1.25rem; }
+.step-list { list-style: none; display: flex; flex-direction: column; gap: 0.35rem; }
+.step-list li { display: flex; gap: 0.6rem; align-items: baseline; color: var(--text-2); }
+.step-list strong { color: var(--text); margin-right: 0.25rem; }
+.step-num {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.message-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.message-box p { align-self: stretch; color: var(--text); line-height: 1.65; }
+
+/* 새 반 9개 이상: 열을 좁힌다 (칩 이름 글씨는 그대로) */
+.board.is-dense { gap: 0.35rem; }
+.board.is-dense .board-col-head { padding: 0.5rem 0.45rem; }
+.board.is-dense .board-col-stats { font-size: 0.75rem; }
+.board.is-dense .board-col-body { padding: 0.3rem; }
+.board.is-dense .chip { gap: 0.2rem; padding: 0.25rem 0.3rem; }
+.board.is-dense .origin-badge { padding: 0 0.2rem; font-size: 0.6875rem; gap: 0.15rem; }
+.board.is-dense .origin-badge i { display: none; }
+.board.is-dense .chip-rank { min-width: 1rem; font-size: 0.6875rem; }
+
 /* ===== 바닥글 ===== */
 .app-footer {
   padding: 1.25rem 1rem 1.5rem;
@@ -847,6 +907,8 @@ button:disabled {
 
   body, .app { background: #fff !important; }
   .no-print { display: none !important; }
+  .input-layout, .board-wrap, .toast-stack, .modal-overlay, .popover { display: none !important; }
+  .print-hint { display: block; padding: 2rem 0; font-size: 14pt; text-align: center; }
   .app-main { padding: 0; max-width: none; }
   .result-wrap .preview-area {
     height: auto;

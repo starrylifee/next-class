@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Printer, Download } from 'lucide-react';
+import { Printer, Download, AlertTriangle } from 'lucide-react';
 import { NEW_CLASS_NAMES, downloadResultHwpx } from '../hwpx/index.js';
 import { sortByRank } from './constants.js';
 
@@ -8,7 +8,20 @@ const countMF = (list) => {
     return { m, f: list.length - m, t: list.length };
 };
 
-const noteText = (s) => [s.isTransfer ? '전출예정' : '', s.note || ''].filter(Boolean).join(', ');
+// 서식 2 비고: 원래 비고에서 '전출(예정)' 글자를 빼고, 전출이면 끝에 '전출예정'을 붙인다.
+const form2Note = (s) => {
+    const cleaned = (s.note || '')
+        .replace(/전출\s*예정|전출/g, '')
+        .replace(/\s*[,·]\s*[,·]\s*/g, ', ')
+        .replace(/^[\s,·]+|[\s,·]+$/g, '')
+        .trim();
+    return [cleaned, s.isTransfer ? '전출예정' : ''].filter(Boolean).join(', ');
+};
+
+// 서식 3은 널리 돌아가는 문서라 자유 비고는 빼고 전출예정만 적는다.
+const form3Note = (s) => (s.isTransfer ? '전출예정' : '');
+
+const transferLabel = (n) => (n ? `전출 ${n}` : '');
 
 const FormHeader = ({ label, title, years, schoolName }) => (
     <>
@@ -56,7 +69,8 @@ const Form1 = ({ config, students, processedData, years }) => {
                 <tbody>
                     {Array.from({ length: rows }, (_, i) => {
                         const c = i + 1;
-                        const before = c <= n ? countMF(students.filter(s => s.originalClass === c)) : null;
+                        const beforeList = c <= n ? students.filter(s => s.originalClass === c) : null;
+                        const before = beforeList ? countMF(beforeList) : null;
                         const name = newNames[i];
                         const st = name ? after[i] : null;
                         return (
@@ -65,12 +79,12 @@ const Form1 = ({ config, students, processedData, years }) => {
                                 <td>{before ? before.m : ''}</td>
                                 <td>{before ? before.f : ''}</td>
                                 <td>{before ? before.t : ''}</td>
-                                <td />
+                                <td className="small">{beforeList ? transferLabel(beforeList.filter(s => s.isTransfer).length) : ''}</td>
                                 <td>{name ? `${name}반` : ''}</td>
                                 <td>{st ? st.M : ''}</td>
                                 <td>{st ? st.F : ''}</td>
                                 <td>{st ? st.total : ''}</td>
-                                <td className="small">{st && st.transfer ? `전출예정 ${st.transfer}` : ''}</td>
+                                <td className="small">{st ? transferLabel(st.transfer) : ''}</td>
                             </tr>
                         );
                     })}
@@ -104,7 +118,7 @@ const Form2 = ({ config, processedData, years, classNum }) => {
                 <td>{s ? s.number : ''}</td>
                 <td className="name-cell">{s ? s.name : ''}</td>
                 {newNames.map(nm => <td key={nm} className="mark">{s && s.newClass === nm ? '○' : ''}</td>)}
-                <td className="small left">{s ? noteText(s) : ''}</td>
+                <td className="small left">{s ? form2Note(s) : ''}</td>
             </>
         );
     };
@@ -185,7 +199,7 @@ const Form3 = ({ config, processedData, years, className }) => {
                 <td>{s ? (s.gender === 'M' ? '남' : '여') : ''}</td>
                 <td>{s ? s.originalClass : ''}</td>
                 <td>{s ? s.number : ''}</td>
-                <td className="small left">{s ? noteText(s) : ''}</td>
+                <td className="small">{s ? form3Note(s) : ''}</td>
             </>
         );
     };
@@ -244,6 +258,39 @@ const Form3 = ({ config, processedData, years, className }) => {
     );
 };
 
+// 결과를 내기 전에 확인할 것들 (막지는 않는다)
+const buildChecks = (config, students) => {
+    const items = [];
+    const inRange = students.filter(s => s.originalClass <= config.totalCurrentClasses);
+    const emptyClasses = Array.from({ length: config.totalCurrentClasses }, (_, i) => i + 1)
+        .filter(c => !inRange.some(s => s.originalClass === c));
+    if (emptyClasses.length) items.push(`학생이 0명인 반: ${emptyClasses.map(c => `${c}반`).join(', ')}`);
+
+    const noName = inRange.filter(s => !s.name.trim()).length;
+    if (noName) items.push(`이름이 빈 학생 ${noName}명`);
+
+    const noRank = inRange.filter(s => !s.rank).length;
+    if (noRank) items.push(`석차가 없는 학생 ${noRank}명`);
+
+    const dups = [];
+    const groups = {};
+    inRange.forEach(s => {
+        if (!s.rank) return;
+        const k = `${s.originalClass}|${s.gender}|${s.rank}`;
+        groups[k] = (groups[k] || 0) + 1;
+    });
+    Object.entries(groups).forEach(([k, cnt]) => {
+        if (cnt < 2) return;
+        const [c, g, r] = k.split('|');
+        dups.push(`${c}반 ${g === 'M' ? '남' : '여'} ${r}등(${cnt}명)`);
+    });
+    if (dups.length) items.push(`같은 반·같은 성별 안에서 석차가 겹쳐요: ${dups.slice(0, 6).join(', ')}${dups.length > 6 ? ` 외 ${dups.length - 6}건` : ''}`);
+
+    const noNumber = inRange.filter(s => !String(s.number || '').trim()).length;
+    if (noNumber) items.push(`출석번호가 빈 학생 ${noNumber}명 (서식 3 전년도 번호가 비어요)`);
+    return items;
+};
+
 const TABS = [
     { key: 'f1', label: '서식 1 통계표' },
     { key: 'f2', label: '서식 2 반별 기초자료' },
@@ -254,6 +301,7 @@ const ResultTab = ({ config, students, processedData, years, toast }) => {
     const [tab, setTab] = useState('f1');
     const [busy, setBusy] = useState(false);
     const newNames = NEW_CLASS_NAMES.slice(0, config.totalNewClasses);
+    const checks = buildChecks(config, students);
 
     const download = async () => {
         setBusy(true);
@@ -295,7 +343,18 @@ const ResultTab = ({ config, students, processedData, years, toast }) => {
                 </div>
             </div>
 
-            <div className="preview-area">
+            {checks.length > 0 && (
+                <details className="check-box no-print" open>
+                    <summary>
+                        <AlertTriangle size={16} /> 결과를 내기 전에 확인해 주세요 ({checks.length}건)
+                    </summary>
+                    <ul>
+                        {checks.map((c, i) => <li key={i}>{c}</li>)}
+                    </ul>
+                </details>
+            )}
+
+            <div className={`preview-area ${checks.length ? 'has-checks' : ''}`}>
                 {tab === 'f1' && <Form1 config={config} students={students} processedData={processedData} years={years} />}
                 {tab === 'f2' && Array.from({ length: config.totalCurrentClasses }, (_, i) => (
                     <Form2 key={i} config={config} processedData={processedData} years={years} classNum={i + 1} />

@@ -17,7 +17,7 @@ const focusCell = (id, field) => {
 
 const InputTab = ({
     config, setConfig, students, activeClass, setActiveClass,
-    commit, updateStudent, toast, currentYear,
+    commit, updateStudent, beginEdit, toast, setConfirm, currentYear,
 }) => {
     const [showBulk, setShowBulk] = useState(false);
     const [focusTarget, setFocusTarget] = useState(null);
@@ -172,6 +172,7 @@ const InputTab = ({
                                             inputMode="numeric"
                                             data-sid={s.id}
                                             data-field="number"
+                                            onFocus={beginEdit}
                                             value={s.number}
                                             onChange={(e) => updateStudent(s.id, 'number', e.target.value.replace(/[^0-9]/g, ''))}
                                             onKeyDown={(e) => onCellKeyDown(e, s, 'number')}
@@ -183,6 +184,7 @@ const InputTab = ({
                                             className="cell-input"
                                             data-sid={s.id}
                                             data-field="name"
+                                            onFocus={beginEdit}
                                             value={s.name}
                                             placeholder="이름"
                                             onChange={(e) => updateStudent(s.id, 'name', e.target.value)}
@@ -195,6 +197,7 @@ const InputTab = ({
                                             className="cell-input"
                                             data-sid={s.id}
                                             data-field="gender"
+                                            onFocus={beginEdit}
                                             value={s.gender}
                                             onChange={(e) => updateStudent(s.id, 'gender', e.target.value)}
                                             onKeyDown={(e) => onCellKeyDown(e, s, 'gender')}
@@ -210,6 +213,7 @@ const InputTab = ({
                                             inputMode="numeric"
                                             data-sid={s.id}
                                             data-field="rank"
+                                            onFocus={beginEdit}
                                             value={s.rank || ''}
                                             onChange={(e) => updateStudent(s.id, 'rank', parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 0)}
                                             onKeyDown={(e) => onCellKeyDown(e, s, 'rank')}
@@ -221,6 +225,7 @@ const InputTab = ({
                                             className="cell-input"
                                             data-sid={s.id}
                                             data-field="note"
+                                            onFocus={beginEdit}
                                             value={s.note}
                                             placeholder="배정에 꼭 필요한 내용만 짧게 적어 주세요"
                                             onChange={(e) => updateStudent(s.id, 'note', e.target.value)}
@@ -233,6 +238,7 @@ const InputTab = ({
                                             type="checkbox"
                                             className="checkbox"
                                             checked={s.isTransfer}
+                                            onFocus={beginEdit}
                                             onChange={(e) => updateStudent(s.id, 'isTransfer', e.target.checked)}
                                             aria-label="전출 예정"
                                         />
@@ -251,12 +257,12 @@ const InputTab = ({
             </section>
 
             <FormPanel
-                key={config.totalCurrentClasses}
                 config={config}
                 setConfig={setConfig}
                 students={students}
                 commit={commit}
                 toast={toast}
+                setConfirm={setConfirm}
                 defaultClass={Math.min(activeClass, config.totalCurrentClasses)}
                 currentYear={currentYear}
             />

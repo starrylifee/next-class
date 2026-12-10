@@ -147,6 +147,13 @@ const dateSchoolLine = (para, oldDate, dateLabel, school) => {
     });
 };
 
+// 서식2 비고: 담임이 적은 '전출(예정)' 글자는 빼고, 전출이면 끝에 한 번만 붙인다.
+// 서식3(가출석부)은 널리 돌기 때문에 자유 비고 없이 전출예정만 적는다.
+const noteWithTransfer = (st) => {
+    const base = String(st.note || '').replace(/전출\s*(예정)?/g, '').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s*,\s*,\s*/g, ', ');
+    return [base, st.isTransfer ? '전출예정' : ''].filter(Boolean).join(', ');
+};
+
 const pageBreak = (para) => para.replace(/^<hp:p ([^>]*?)pageBreak="0"/, '<hp:p $1pageBreak="1"');
 
 // ---------- 서식 1: 학년별 분반 통계표 ----------
@@ -219,12 +226,12 @@ const buildForm2 = (P, ctx, bfs, cls) => {
     out[2] = dateSchoolLine(out[2], '2025. 12. 17.', years.dateLabel, school);
     if (blank) {
         out[3] = stripLineseg(out[3]).replace(/<hp:run charPrIDRef="(\d+)"\s*\/>|<hp:run charPrIDRef="(\d+)">[\s\S]*?<\/hp:run>/,
-            () => `<hp:run charPrIDRef="${CP.small}"><hp:t>${esc('※ 순은 석차 순서, 번호는 지금 반 출석번호예요. 저장은 hwpx 그대로 해 주세요.')}</hp:t></hp:run>`);
+            () => `<hp:run charPrIDRef="${CP.small}"><hp:t>${esc('※ 순은 석차 순서, 번호는 지금 출석번호예요. 신반 칸은 비워 두고, 줄이 모자라면 추가해도 돼요. 저장은 hwpx 그대로.')}</hp:t></hp:run>`);
     }
     out[4] = replaceTable(out[4], (open) => {
         const half = 4 + nNew; // 순 번호 성명 신반… 비고
         const colW = form2Columns(nNew);
-        const rows = Math.max(blank ? 20 : 17, cls.boys.length, cls.girls.length);
+        const rows = Math.max(blank ? 22 : 17, cls.boys.length, cls.girls.length);
         const rowH = [2760, 2512, 1380, 1781, ...fitRows(rows, 57000 - 8433, 2697)];
         const H = (c, text, extra = {}) => ({ c, text, cp: CP.head, ...extra });
         const g = (side) => side * half; // 성별 칸 시작 열
@@ -269,7 +276,7 @@ const buildForm2 = (P, ctx, bfs, cls) => {
                 for (let j = 0; j < nNew; j++) {
                     row.push({ c: s + 3 + j, text: st && st.newClass === NEW_CLASS_NAMES[j] ? '○' : '', cp: CP.small, tight: true });
                 }
-                const note = st ? [st.note, st.isTransfer ? '전출예정' : ''].filter(Boolean).join(', ') : '';
+                const note = st ? noteWithTransfer(st) : '';
                 row.push({ c: s + 3 + nNew, text: note, cp: CP.small });
             }
             grid.push(row);
@@ -335,7 +342,7 @@ const buildForm3 = (P, ctx, bfs, nc) => {
                     { c: s + 2, text: st ? (st.gender === 'F' ? '여' : '남') : '', cp: CP.body },
                     { c: s + 3, text: st ? String(st.originalClass) : '', cp: CP.body },
                     { c: s + 4, text: st?.number ? String(st.number) : '', cp: CP.body },
-                    { c: s + 5, text: st ? [st.note, st.isTransfer ? '전출예정' : ''].filter(Boolean).join(', ') : '', cp: CP.small },
+                    { c: s + 5, text: st?.isTransfer ? '전출예정' : '', cp: CP.small },
                 );
             }
             grid.push(row);
@@ -414,7 +421,8 @@ export async function buildResult(templateBytes, { config, assigned, years }) {
         newStats: byNew.map(l => ({ ...stat(l), note: transferNote(l) })),
     }, bfs);
 
-    const byRank = (a, b) => (a.rank || 999) - (b.rank || 999) || a.name.localeCompare(b.name, 'ko');
+    // 화면 미리보기와 같은 순서: 전출예정은 맨 뒤, 나머지는 석차순
+    const byRank = (a, b) => (!!a.isTransfer - !!b.isTransfer) || (a.rank || 999) - (b.rank || 999) || a.name.localeCompare(b.name, 'ko');
     byCur.forEach((list, i) => {
         const cls = {
             classNum: i + 1,

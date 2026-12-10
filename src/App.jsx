@@ -1,10 +1,12 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
     Users, LayoutGrid, FileText, HelpCircle, MoreHorizontal, Trash2, Settings2, Rows3,
+    FileDown, FileUp,
 } from 'lucide-react';
 import { NEW_CLASS_NAMES } from './hwpx/index.js';
 import { getSchoolYears } from './kst.js';
 import { MAX_CLASSES, METHOD_LABELS } from './components/constants.js';
+import { assignClasses } from './components/assign.js';
 import { ConfirmModal, Toasts } from './components/ui.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import HelpModal from './components/HelpModal.jsx';
@@ -55,10 +57,29 @@ const normalizeStudent = (s) => ({
     originalClass: s.originalClass || 1,
 });
 
+// 저장 형식 { config, students } 검사. 맞지 않으면 예외.
+const readSaved = (raw) => {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.students)) {
+        throw new Error('형식이 달라요');
+    }
+    return {
+        config: normalizeConfig(parsed.config),
+        students: parsed.students.map(normalizeStudent),
+        savedAt: parsed.savedAt ? new Date(parsed.savedAt) : null,
+    };
+};
+
 const isEmptyState = (config, students) =>
     students.length === 0 && JSON.stringify(config) === JSON.stringify(DEFAULT_CONFIG);
 
 const pad = (n) => String(n).padStart(2, '0');
+
+const safeStorage = {
+    get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { localStorage.setItem(k, v); },
+    remove: (k) => { try { localStorage.removeItem(k); } catch { /* 저장소를 못 쓰는 환경 */ } },
+};
 
 const App = () => {
     const years = useMemo(() => getSchoolYears(), []);
@@ -68,8 +89,10 @@ const App = () => {
     const [students, setStudents] = useState([]);
     const [activeInputClass, setActiveInputClass] = useState(1);
     const [hideNames, setHideNames] = useState(false);
+    const [resetKey, setResetKey] = useState(0);
 
     const [showSettings, setShowSettings] = useState(false);
+    const [firstRun, setFirstRun] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
     const [confirm, setConfirm] = useState(null);
@@ -77,22 +100,35 @@ const App = () => {
     const [loaded, setLoaded] = useState(false);
     const [saveState, setSaveState] = useState('empty'); // empty | pending | saved | error
     const [savedAt, setSavedAt] = useState(null);
+    const keysTrustedRef = useRef(true); // 저장 기록을 못 읽었으면 지우지 않는다
 
     const [toasts, setToasts] = useState([]);
     const menuRef = useRef(null);
+    const importRef = useRef(null);
 
-    // ===== 되돌리기 (학생 명단을 바꾸는 동작마다 이전 상태를 쌓는다) =====
+    // ===== 되돌리기: 명단과 설정을 함께 쌓는다 =====
     const studentsRef = useRef(students);
     studentsRef.current = students;
+    const configRef = useRef(config);
+    configRef.current = config;
     const historyRef = useRef([]);
+    const pendingEditRef = useRef(null);
     const [historyLen, setHistoryLen] = useState(0);
+
+    const pushHistory = useCallback((snap) => {
+        historyRef.current = [
+            ...historyRef.current.slice(-(HISTORY_LIMIT - 1)),
+            snap || { students: studentsRef.current, config: configRef.current },
+        ];
+        setHistoryLen(historyRef.current.length);
+    }, []);
 
     const commit = useCallback((next) => {
         const prev = studentsRef.current;
-        historyRef.current = [...historyRef.current.slice(-(HISTORY_LIMIT - 1)), prev];
-        setHistoryLen(historyRef.current.length);
+        pendingEditRef.current = null;
+        pushHistory();
         setStudents(typeof next === 'function' ? next(prev) : next);
-    }, []);
+    }, [pushHistory]);
 
     const dismissToast = useCallback((id) => setToasts(t => t.filter(x => x.id !== id)), []);
 
@@ -101,20 +137,23 @@ const App = () => {
         const id = Date.now() + Math.random();
         const action = opts.undo ? { label: '되돌리기', onClick: () => undoRef.current?.() } : opts.action;
         setToasts(t => [...t.slice(-2), { id, message, type: opts.type, action }]);
-        setTimeout(() => dismissToast(id), action ? 5000 : 3000);
+        setTimeout(() => dismissToast(id), action ? 6000 : 3000);
     }, [dismissToast]);
 
     const undo = useCallback(() => {
         const h = historyRef.current;
         if (!h.length) return;
+        const snap = h[h.length - 1];
         historyRef.current = h.slice(0, -1);
         setHistoryLen(historyRef.current.length);
-        setStudents(h[h.length - 1]);
+        pendingEditRef.current = null;
+        setStudents(snap.students);
+        setConfig(snap.config);
         toast('한 단계 되돌렸어요.');
     }, [toast]);
     undoRef.current = undo;
 
-    // Ctrl+Z: 입력 칸 안에서는 브라우저 기본 되돌리기를 쓴다.
+    // Ctrl+Z: 입력 칸 안에서는 브라우저 기본 되돌리기를 그대로 둔다.
     useEffect(() => {
         const onKey = (e) => {
             if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.shiftKey) return;
@@ -128,30 +167,85 @@ const App = () => {
         return () => window.removeEventListener('keydown', onKey);
     }, [undo]);
 
-    // ===== 불러오기 (v4, 없으면 v3에서 옮겨 오기) =====
-    useEffect(() => {
-        let raw = null;
-        let legacy = false;
-        try {
-            raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) {
-                raw = localStorage.getItem(LEGACY_KEY);
-                legacy = !!raw;
-            }
-        } catch {
-            raw = null;
+    // 명단 칸 편집: 칸에 들어올 때 상태를 잡아 두고, 실제로 바뀌는 순간 한 번만 기록한다.
+    const beginEdit = useCallback(() => {
+        pendingEditRef.current = { students: studentsRef.current, config: configRef.current };
+    }, []);
+
+    const updateStudent = useCallback((id, field, value) => {
+        if (pendingEditRef.current) {
+            pushHistory(pendingEditRef.current);
+            pendingEditRef.current = null;
         }
-        if (raw) {
-            try {
-                const parsed = JSON.parse(raw);
-                setConfig(normalizeConfig(parsed.config));
-                setStudents((parsed.students || []).map(normalizeStudent));
-                if (parsed.savedAt) setSavedAt(new Date(parsed.savedAt));
-                setSaveState('saved');
-                if (legacy) toast('예전 버전에 저장된 명단을 불러왔어요.');
-            } catch {
-                toast('저장된 기록을 읽지 못했어요.', { type: 'error' });
+        setStudents(prev => prev.map(s => (s.id === id ? { ...s, [field]: value } : s)));
+    }, [pushHistory]);
+
+    // ===== 이 PC 기록 지우기 =====
+    const clearAll = useCallback(() => {
+        safeStorage.remove(STORAGE_KEY);
+        safeStorage.remove(LEGACY_KEY);
+        keysTrustedRef.current = true;
+        historyRef.current = [];
+        pendingEditRef.current = null;
+        setHistoryLen(0);
+        setStudents([]);
+        setConfig(DEFAULT_CONFIG);
+        setActiveInputClass(1);
+        setResetKey(k => k + 1);
+        setConfirm(null);
+        toast('이 PC에 남은 기록을 지웠어요.');
+    }, [toast]);
+
+    const askClearAll = useCallback(() => {
+        setShowMenu(false);
+        const grade = configRef.current.grade;
+        setConfirm({
+            title: '이 PC 기록을 지울까요?',
+            message: '이 브라우저에 저장된 명단과 설정을 모두 지워요. 지운 뒤에는 되돌릴 수 없어요.',
+            requireText: String(grade),
+            requireHint: `확인하려면 학년 숫자를 입력해 주세요. (지금 ${grade}학년)`,
+            confirmLabel: '모두 지우기',
+            danger: true,
+            onConfirm: clearAll,
+        });
+    }, [clearAll]);
+    const askClearRef = useRef(askClearAll);
+    askClearRef.current = askClearAll;
+
+    // ===== 불러오기: v4가 깨졌으면 v3를 시도. 읽기에 성공하기 전에는 어떤 키도 지우지 않는다 =====
+    useEffect(() => {
+        const rawV4 = safeStorage.get(STORAGE_KEY);
+        const rawV3 = safeStorage.get(LEGACY_KEY);
+        let data = null;
+        let fromLegacy = false;
+        if (rawV4) {
+            try { data = readSaved(rawV4); } catch { data = null; }
+        }
+        if (!data && rawV3) {
+            try { data = readSaved(rawV3); fromLegacy = true; } catch { data = null; }
+        }
+
+        if (data) {
+            setConfig(data.config);
+            setStudents(data.students);
+            if (data.savedAt) setSavedAt(data.savedAt);
+            setSaveState('saved');
+            if (data.students.length) {
+                toast(fromLegacy ? '예전 버전에 저장된 명단을 불러왔어요.' : '이 PC에 저장된 명단을 불러왔어요.', {
+                    action: { label: '기록 지우기', onClick: () => askClearRef.current?.() },
+                });
             }
+        } else if (rawV4 || rawV3) {
+            // 읽지 못한 기록은 지우지 않고 따로 보관한다.
+            keysTrustedRef.current = false;
+            try {
+                if (rawV4) safeStorage.set(`${STORAGE_KEY}_unreadable`, rawV4);
+                if (rawV3) safeStorage.set(`${LEGACY_KEY}_unreadable`, rawV3);
+            } catch { /* 보관 실패는 무시 */ }
+            toast('저장된 기록을 읽지 못했어요. 기존 기록은 지우지 않고 따로 보관했어요.', { type: 'error' });
+        } else {
+            setFirstRun(true);
+            setShowSettings(true);
         }
         setLoaded(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -161,10 +255,10 @@ const App = () => {
     useEffect(() => {
         if (!loaded) return undefined;
         if (isEmptyState(config, students)) {
-            try {
-                localStorage.removeItem(STORAGE_KEY);
-                localStorage.removeItem(LEGACY_KEY);
-            } catch { /* 저장소를 못 쓰는 환경 */ }
+            if (keysTrustedRef.current) {
+                safeStorage.remove(STORAGE_KEY);
+                safeStorage.remove(LEGACY_KEY);
+            }
             setSaveState('empty');
             setSavedAt(null);
             return undefined;
@@ -173,8 +267,8 @@ const App = () => {
         const timer = setTimeout(() => {
             try {
                 const now = new Date();
-                localStorage.setItem(STORAGE_KEY, JSON.stringify({ config, students, savedAt: now.toISOString() }));
-                localStorage.removeItem(LEGACY_KEY);
+                safeStorage.set(STORAGE_KEY, JSON.stringify({ config, students, savedAt: now.toISOString() }));
+                if (keysTrustedRef.current) safeStorage.remove(LEGACY_KEY);
                 setSavedAt(now);
                 setSaveState('saved');
             } catch {
@@ -197,101 +291,7 @@ const App = () => {
         };
     }, [showMenu]);
 
-    // 입력 칸 하나하나의 변경은 되돌리기 기록에 넣지 않는다.
-    const updateStudent = useCallback((id, field, value) => {
-        setStudents(prev => prev.map(s => (s.id === id ? { ...s, [field]: value } : s)));
-    }, []);
-
-    // ===== 배정 (알고리즘은 이전 버전 그대로) =====
-    const processedData = useMemo(() => {
-        const classGroups = {};
-        for (let i = 1; i <= config.totalCurrentClasses; i++) {
-            classGroups[i] = { boys: [], girls: [] };
-        }
-
-        students.forEach(s => {
-            const classIdx = s.originalClass;
-            if (classGroups[classIdx]) {
-                if (s.gender === 'M') classGroups[classIdx].boys.push(s);
-                else classGroups[classIdx].girls.push(s);
-            }
-        });
-
-        const sortFn = (a, b) => {
-            if (a.isTransfer && !b.isTransfer) return 1;
-            if (!a.isTransfer && b.isTransfer) return -1;
-            if (a.rank !== b.rank) return a.rank - b.rank;
-            return a.name.localeCompare(b.name);
-        };
-
-        const allAssigned = [];
-        const validNew = NEW_CLASS_NAMES.slice(0, config.totalNewClasses);
-
-        for (let classNum = 1; classNum <= config.totalCurrentClasses; classNum++) {
-            const { boys, girls } = classGroups[classNum];
-            boys.sort(sortFn);
-            girls.sort(sortFn);
-
-            let boyStartIdx;
-            let girlStartIdx;
-            switch (config.assignmentMethod) {
-                case 'simple':
-                    boyStartIdx = 0;
-                    girlStartIdx = 0;
-                    break;
-                case 'snake':
-                    boyStartIdx = (classNum - 1) % config.totalNewClasses;
-                    girlStartIdx = (classNum - 1) % config.totalNewClasses;
-                    break;
-                case 'staggered':
-                default:
-                    boyStartIdx = (classNum - 1) % config.totalNewClasses;
-                    girlStartIdx = classNum % config.totalNewClasses;
-                    break;
-            }
-
-            const place = (list, startIdx) => {
-                list.forEach((student, index) => {
-                    let targetClassIdx;
-                    if (config.assignmentMethod === 'snake' && classNum % 2 === 0) {
-                        targetClassIdx = config.totalNewClasses - 1 - ((startIdx + index) % config.totalNewClasses);
-                    } else {
-                        targetClassIdx = (startIdx + index) % config.totalNewClasses;
-                    }
-                    const autoClass = NEW_CLASS_NAMES[targetClassIdx];
-                    const manual = validNew.includes(student.manualClass) ? student.manualClass : null;
-                    allAssigned.push({
-                        ...student,
-                        newClass: manual || autoClass,
-                        autoClass,
-                        isManual: !!manual,
-                    });
-                });
-            };
-            place(boys, boyStartIdx);
-            place(girls, girlStartIdx);
-        }
-
-        const stats = {};
-        validNew.forEach(c => {
-            stats[c] = { M: 0, F: 0, total: 0, transfer: 0, byOriginalClass: {} };
-            for (let i = 1; i <= config.totalCurrentClasses; i++) stats[c].byOriginalClass[i] = 0;
-        });
-
-        allAssigned.forEach(s => {
-            if (stats[s.newClass]) {
-                if (s.gender === 'M') stats[s.newClass].M++;
-                else stats[s.newClass].F++;
-                stats[s.newClass].total++;
-                if (s.isTransfer) stats[s.newClass].transfer++;
-                stats[s.newClass].byOriginalClass[s.originalClass]++;
-            }
-        });
-
-        const assignedBoys = allAssigned.filter(s => s.gender === 'M');
-        const assignedGirls = allAssigned.filter(s => s.gender === 'F');
-        return { assignedBoys, assignedGirls, allAssigned, stats };
-    }, [students, config]);
+    const processedData = useMemo(() => assignClasses(students, config), [students, config]);
 
     // 이름 가리기: "3반-12"처럼 원래 반-번호로 보여 준다.
     const displayName = useCallback((s) => {
@@ -300,32 +300,49 @@ const App = () => {
         return `${s.originalClass}반-${s.number || '?'}`;
     }, [hideNames]);
 
-    // ===== 설정 저장 =====
+    // ===== 설정 저장: 영향받는 학생이 있으면 먼저 알려 준다 =====
     const handleSaveSettings = (draft) => {
         const next = normalizeConfig(draft);
         const validNew = NEW_CLASS_NAMES.slice(0, next.totalNewClasses);
         const dropped = students.filter(s => s.originalClass > next.totalCurrentClasses);
-        const loosePins = students.filter(s => s.manualClass && !validNew.includes(s.manualClass));
+        const nextStudents = students
+            .filter(s => s.originalClass <= next.totalCurrentClasses)
+            .map(s => (s.manualClass && !validNew.includes(s.manualClass) ? { ...s, manualClass: null } : s));
+        const unpinned = students.filter(s => s.manualClass && !validNew.includes(s.manualClass)
+            && s.originalClass <= next.totalCurrentClasses).length;
+
+        const before = new Map(processedData.allAssigned.map(s => [s.id, s.newClass]));
+        const after = assignClasses(nextStudents, next).allAssigned;
+        const moved = after.filter(s => before.has(s.id) && before.get(s.id) !== s.newClass).length;
+        const methodChanged = next.assignmentMethod !== config.assignmentMethod;
+        const studentsChanged = dropped.length > 0 || unpinned > 0;
 
         const apply = () => {
+            pushHistory();
             setConfig(next);
-            if (dropped.length || loosePins.length) {
-                commit(prev => prev
-                    .filter(s => s.originalClass <= next.totalCurrentClasses)
-                    .map(s => (s.manualClass && !validNew.includes(s.manualClass) ? { ...s, manualClass: null } : s)));
-            }
+            if (studentsChanged) setStudents(nextStudents);
             if (activeInputClass > next.totalCurrentClasses) setActiveInputClass(1);
             setShowSettings(false);
-            toast('설정을 바꿨어요.');
+            setFirstRun(false);
+            const impactful = dropped.length || unpinned || moved;
+            toast('설정을 바꿨어요.', impactful ? { undo: true } : {});
         };
 
+        const lines = [];
         if (dropped.length) {
             const gone = [...new Set(dropped.map(s => s.originalClass))].sort((a, b) => a - b).map(c => `${c}반`).join('·');
+            lines.push(`${gone} 학생 ${dropped.length}명이 명단에서 빠져요.`);
+        }
+        if (unpinned) lines.push(`없어지는 새 반에 고정해 둔 ${unpinned}명의 고정이 풀려요.`);
+        if (methodChanged && moved) lines.push(`배정 방식이 바뀌어 ${moved}명의 새 반이 달라져요.`);
+        else if (moved && !dropped.length) lines.push(`${moved}명의 새 반이 달라져요.`);
+
+        if (lines.length && students.length) {
             setConfirm({
-                title: '반 수를 줄일까요?',
-                message: `${gone} 학생 ${dropped.length}명이 명단에서 빠져요. 계속할까요?`,
-                confirmLabel: '줄이기',
-                danger: true,
+                title: '설정을 바꿀까요?',
+                message: `${lines.join(' ')} 바꾼 뒤에도 [되돌리기]로 돌아올 수 있어요.`,
+                confirmLabel: '바꾸기',
+                danger: dropped.length > 0,
                 onConfirm: () => { setConfirm(null); apply(); },
             });
         } else {
@@ -333,29 +350,60 @@ const App = () => {
         }
     };
 
-    const askClearAll = () => {
+    // ===== 작업 파일 내보내기·불러오기 =====
+    const exportWork = () => {
         setShowMenu(false);
         setConfirm({
-            title: '이 PC 기록을 지울까요?',
-            message: '이 브라우저에 저장된 명단과 설정을 모두 지워요. 지운 뒤에는 되돌릴 수 없어요.',
-            requireText: String(config.grade),
-            requireHint: `확인하려면 학년 숫자를 입력해 주세요. (지금 ${config.grade}학년)`,
-            confirmLabel: '모두 지우기',
-            danger: true,
+            title: '작업 파일로 내보낼까요?',
+            message: '파일에 학생 이름과 비고가 들어 있어요. 학교에서 정한 곳에만 보관해 주세요.',
+            confirmLabel: '내보내기',
             onConfirm: () => {
-                try {
-                    localStorage.removeItem(STORAGE_KEY);
-                    localStorage.removeItem(LEGACY_KEY);
-                } catch { /* 저장소를 못 쓰는 환경 */ }
-                historyRef.current = [];
-                setHistoryLen(0);
-                setStudents([]);
-                setConfig(DEFAULT_CONFIG);
-                setActiveInputClass(1);
                 setConfirm(null);
-                toast('이 PC에 남은 기록을 지웠어요.');
+                const blob = new Blob(
+                    [JSON.stringify({ app: 'class-division', version: 4, config, students, savedAt: new Date().toISOString() }, null, 2)],
+                    { type: 'application/json' },
+                );
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `분반작업_${years.currentYear}_${config.grade}학년.json`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                toast('작업 파일을 내려받았어요.');
             },
         });
+    };
+
+    const importWork = async (file) => {
+        if (!file) return;
+        let data;
+        try {
+            data = readSaved(await file.text());
+        } catch {
+            toast('작업 파일을 읽지 못했어요. 이 앱에서 내보낸 .json 파일인지 확인해 주세요.', { type: 'error' });
+            return;
+        }
+        const doImport = () => {
+            setConfirm(null);
+            pushHistory();
+            setConfig(data.config);
+            setStudents(data.students);
+            setActiveInputClass(1);
+            setResetKey(k => k + 1);
+            toast(`작업 파일을 불러왔어요. (${data.students.length}명)`, { undo: true });
+        };
+        if (students.length) {
+            setConfirm({
+                title: '작업 파일을 불러올까요?',
+                message: `지금 명단(${students.length}명)과 설정이 파일 내용(${data.students.length}명)으로 바뀌어요. [되돌리기]로 돌아올 수 있어요.`,
+                confirmLabel: '불러오기',
+                onConfirm: doImport,
+            });
+        } else {
+            doImport();
+        }
     };
 
     const saveLabel = {
@@ -398,11 +446,30 @@ const App = () => {
                             </button>
                             {showMenu && (
                                 <div className="menu" role="menu">
+                                    <button type="button" role="menuitem" className="menu-item" onClick={exportWork}>
+                                        <FileDown size={16} /> 작업 파일로 내보내기(.json)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="menu-item"
+                                        onClick={() => { setShowMenu(false); importRef.current?.click(); }}
+                                    >
+                                        <FileUp size={16} /> 작업 파일 불러오기
+                                    </button>
+                                    <div className="menu-sep" />
                                     <button type="button" role="menuitem" className="menu-item danger" onClick={askClearAll}>
                                         <Trash2 size={16} /> 이 PC 기록 지우기
                                     </button>
                                 </div>
                             )}
+                            <input
+                                ref={importRef}
+                                type="file"
+                                accept=".json,application/json"
+                                hidden
+                                onChange={(e) => { importWork(e.target.files?.[0]); e.target.value = ''; }}
+                            />
                         </div>
                     </div>
                 </div>
@@ -440,8 +507,13 @@ const App = () => {
                     </div>
                 </div>
 
+                {activeTab !== 'result' && (
+                    <p className="print-hint">결과 서식 탭에서 인쇄해 주세요.</p>
+                )}
+
                 {activeTab === 'input' && (
                     <InputTab
+                        key={resetKey}
                         config={config}
                         setConfig={setConfig}
                         students={students}
@@ -449,7 +521,9 @@ const App = () => {
                         setActiveClass={setActiveInputClass}
                         commit={commit}
                         updateStudent={updateStudent}
+                        beginEdit={beginEdit}
                         toast={toast}
+                        setConfirm={setConfirm}
                         currentYear={years.currentYear}
                     />
                 )}
@@ -493,11 +567,14 @@ const App = () => {
                 <SettingsModal
                     config={config}
                     years={years}
+                    firstRun={firstRun}
                     onSave={handleSaveSettings}
-                    onClose={() => setShowSettings(false)}
+                    onClose={() => { setShowSettings(false); setFirstRun(false); }}
                 />
             )}
-            {showHelp && <HelpModal method={config.assignmentMethod} onClose={() => setShowHelp(false)} />}
+            {showHelp && (
+                <HelpModal method={config.assignmentMethod} toast={toast} onClose={() => setShowHelp(false)} />
+            )}
             {confirm && <ConfirmModal {...confirm} onCancel={() => setConfirm(null)} />}
             <Toasts toasts={toasts} onDismiss={dismissToast} />
         </div>

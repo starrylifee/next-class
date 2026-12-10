@@ -19,6 +19,8 @@ const Board = ({
     const [popover, setPopover] = useState(null); // { id, x, y }
 
     const classNames = NEW_CLASS_NAMES.slice(0, config.totalNewClasses);
+    // 새 반이 9개 이상이면 열을 좁혀 12개 반도 한 화면에 들어오게 한다.
+    const dense = classNames.length >= 9;
     const all = processedData.allAssigned;
     const byId = (id) => all.find(s => s.id === id);
 
@@ -143,6 +145,7 @@ const Board = ({
                     className="memo-btn"
                     aria-label="자세히 보기"
                     onClick={(e) => openMemo(e, s)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}
                 >
                     <StickyNote size={14} className={s.note ? '' : 'faint'} />
                 </button>
@@ -184,7 +187,10 @@ const Board = ({
             {all.length === 0 ? (
                 <div className="panel empty-board">명단을 먼저 넣어 주세요. [1. 명단 입력]에서 넣을 수 있어요.</div>
             ) : (
-                <div className="board" style={{ gridTemplateColumns: `repeat(${classNames.length}, minmax(150px, 1fr))` }}>
+                <div
+                    className={`board ${dense ? 'is-dense' : ''}`}
+                    style={{ gridTemplateColumns: `repeat(${classNames.length}, minmax(${dense ? 104 : 150}px, 1fr))` }}
+                >
                     {classNames.map(c => {
                         const list = all.filter(s => s.newClass === c);
                         const boys = list.filter(s => s.gender === 'M');

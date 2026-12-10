@@ -4,13 +4,25 @@ import { MAX_CLASSES, METHOD_LABELS, METHOD_DESCS } from './constants.js';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i + 1);
 
-const SettingsModal = ({ config, years, onSave, onClose }) => {
+const SettingsModal = ({ config, years, firstRun = false, onSave, onClose }) => {
     const [draft, setDraft] = useState(config);
     const firstRef = useRef(null);
     useEffect(() => { firstRef.current?.focus(); }, []);
 
     const set = (key, value) => setDraft(d => ({ ...d, [key]: value }));
     const submit = (e) => { e?.preventDefault(); onSave(draft); };
+
+    // 엔터는 다음 칸으로. 마지막 칸이나 저장 버튼에서만 저장한다.
+    const onKeyDown = (e) => {
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+        const t = e.target;
+        if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return;
+        e.preventDefault();
+        const fields = Array.from(e.currentTarget.querySelectorAll('input:not([type="radio"]), select, input[type="radio"]:checked'));
+        const i = fields.indexOf(t.type === 'radio' ? fields.find(f => f.type === 'radio') : t);
+        if (i < 0 || i === fields.length - 1) submit();
+        else fields[i + 1].focus();
+    };
 
     return (
         <Modal
@@ -24,7 +36,12 @@ const SettingsModal = ({ config, years, onSave, onClose }) => {
                 </>
             }
         >
-            <form id="settings-form" onSubmit={submit} className="settings-form">
+            <form id="settings-form" onSubmit={submit} onKeyDown={onKeyDown} className="settings-form">
+                {firstRun && (
+                    <div className="notice" style={{ marginBottom: '1rem' }}>
+                        처음 오셨네요. 학교 이름·학년·반 수부터 정해 주세요.
+                    </div>
+                )}
                 <p className="muted" style={{ marginBottom: '1rem' }}>
                     학년도는 한국 시간으로 자동 계산해요. 지금은 {years.currentYear}학년도이고, 새 학년은 {years.nextYear}학년도예요.
                 </p>

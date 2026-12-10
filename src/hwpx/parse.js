@@ -89,12 +89,19 @@ function parseTable(cells) {
     });
     const nums = students.map(s => s.number).filter(Boolean);
     if (new Set(nums).size !== nums.length) warnings.push('같은 출석번호가 두 번 이상 있어요.');
+    const noNum = sides.every(s => s.number !== undefined) ? students.filter(s => !s.number).length : 0;
+    if (noNum) warnings.push(`출석번호가 빈 학생이 ${noNum}명 있어요. 가출석부 전년도 번호가 비어요.`);
+    // 순(석차)과 번호(출석번호)를 헷갈려 같은 값을 적은 경우
+    const both = students.filter(s => s.number);
+    if (both.length >= 5 && both.every(s => s.number === s.rank)) {
+        warnings.push('모든 학생의 순과 번호가 같아요. 순은 석차, 번호는 출석번호인지 확인해 주세요.');
+    }
 
     // 0행: 학년도, 제 n 학년 n 반, 담임
     const info = cells.filter(x => x.r < headRow);
     const all = info.map(x => x.text).join(' ');
     const ym = all.match(/(\d{4})\s*학년도/);
-    const gm = all.match(/제\s*(\d+)\s*학년\s*(\d+)\s*반/);
+    const gm = all.match(/(?:제\s*)?(\d+)\s*학년\s*(\d+)\s*반/);
     const tIdx = info.findIndex(x => norm(x.text) === '담임');
     let teacherName = '';
     if (tIdx >= 0) {
@@ -114,7 +121,10 @@ function parseTable(cells) {
 
 export async function parseFormFile(bytes, fileName = '') {
     const base = { fileName, ok: false, error: '', year: null, grade: null, classNum: null, teacherName: '', students: [], warnings: [] };
-    if (/\.hwp$/i.test(fileName)) return { ...base, error: 'hwp 파일은 읽을 수 없어요. 한글에서 [다른 이름으로 저장] → hwpx로 저장해 주세요.' };
+    const hwpMsg = 'hwp 파일은 읽을 수 없어요. 한글에서 [다른 이름으로 저장] → hwpx로 저장해 주세요.';
+    if (/\.hwp$/i.test(fileName)) return { ...base, error: hwpMsg };
+    // 확장자만 hwpx로 바꾼 예전 hwp(OLE 형식)
+    if (bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0) return { ...base, error: hwpMsg };
     let zip;
     try { zip = await JSZip.loadAsync(bytes); } catch { return { ...base, error: 'hwpx 파일이 아니에요.' }; }
     const sections = Object.keys(zip.files).filter(n => /^Contents\/section\d+\.xml$/.test(n)).sort();
