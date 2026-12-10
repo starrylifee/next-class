@@ -1,11 +1,11 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
-    Users, LayoutGrid, FileText, HelpCircle, MoreHorizontal, Trash2, Settings2, Rows3,
+    Users, LayoutGrid, FileText, HelpCircle, MoreHorizontal, RotateCcw, Settings2, Rows3,
     FileDown, FileUp,
 } from 'lucide-react';
 import { NEW_CLASS_NAMES } from './hwpx/index.js';
 import { getSchoolYears } from './kst.js';
-import { MAX_CLASSES, METHOD_LABELS } from './components/constants.js';
+import { MAX_CLASSES, METHOD_LABELS, METHOD_SHORT, RECOMMENDED_METHOD } from './components/constants.js';
 import { assignClasses } from './components/assign.js';
 import { ConfirmModal, Toasts } from './components/ui.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
@@ -25,7 +25,7 @@ const DEFAULT_CONFIG = {
     teacherName: '',
     schoolName: '',
     classTeachers: {},
-    assignmentMethod: 'staggered',
+    assignmentMethod: RECOMMENDED_METHOD, // 첫 실행 기본값. 저장된 값은 그대로 쓴다.
 };
 
 const clampClasses = (n, fallback) => {
@@ -42,7 +42,7 @@ const normalizeConfig = (c = {}) => ({
     teacherName: c.teacherName || '',
     schoolName: c.schoolName || '',
     classTeachers: c.classTeachers && typeof c.classTeachers === 'object' ? c.classTeachers : {},
-    assignmentMethod: METHOD_LABELS[c.assignmentMethod] ? c.assignmentMethod : 'staggered',
+    assignmentMethod: METHOD_LABELS[c.assignmentMethod] ? c.assignmentMethod : RECOMMENDED_METHOD,
 });
 
 const normalizeStudent = (s) => ({
@@ -193,18 +193,32 @@ const App = () => {
         setActiveInputClass(1);
         setResetKey(k => k + 1);
         setConfirm(null);
-        toast('이 PC에 남은 기록을 지웠어요.');
+        setActiveTab('input');
+        setFirstRun(true);
+        setShowSettings(true);
+        toast('전체 초기화했어요. 설정부터 다시 정해 주세요.');
     }, [toast]);
 
     const askClearAll = useCallback(() => {
         setShowMenu(false);
-        const grade = configRef.current.grade;
         setConfirm({
-            title: '이 PC 기록을 지울까요?',
-            message: '이 브라우저에 저장된 명단과 설정을 모두 지워요. 지운 뒤에는 되돌릴 수 없어요.',
-            requireText: String(grade),
-            requireHint: `확인하려면 학년 숫자를 입력해 주세요. (지금 ${grade}학년)`,
-            confirmLabel: '모두 지우기',
+            title: '전체 초기화할까요?',
+            message: (
+                <>
+                    <p>아래 내용이 모두 지워지고 처음 상태로 돌아가요. 지운 뒤에는 되돌릴 수 없어요.</p>
+                    <ul className="clear-list">
+                        <li>학생 명단</li>
+                        <li>설정(학교 이름·학년·반 수·배정 방식)</li>
+                        <li>반별 담임 이름</li>
+                        <li>직접 옮기거나 맞바꾼 내용</li>
+                        <li>되돌리기 기록</li>
+                        <li>이 PC(브라우저)에 저장된 기록</li>
+                    </ul>
+                </>
+            ),
+            requireText: '초기화',
+            requireHint: "확인하려면 아래 칸에 '초기화'라고 써 주세요.",
+            confirmLabel: '전체 초기화',
             danger: true,
             onConfirm: clearAll,
         });
@@ -434,6 +448,9 @@ const App = () => {
                         <button type="button" className="btn btn-ghost" onClick={() => setShowHelp(true)}>
                             <HelpCircle size={16} /> 도움말
                         </button>
+                        <button type="button" className="btn btn-ghost btn-reset" onClick={askClearAll}>
+                            <RotateCcw size={16} /> 전체 초기화
+                        </button>
                         <div className="menu-wrap" ref={menuRef}>
                             <button
                                 type="button"
@@ -456,10 +473,6 @@ const App = () => {
                                         onClick={() => { setShowMenu(false); importRef.current?.click(); }}
                                     >
                                         <FileUp size={16} /> 작업 파일 불러오기
-                                    </button>
-                                    <div className="menu-sep" />
-                                    <button type="button" role="menuitem" className="menu-item danger" onClick={askClearAll}>
-                                        <Trash2 size={16} /> 이 PC 기록 지우기
                                     </button>
                                 </div>
                             )}
@@ -498,7 +511,7 @@ const App = () => {
                     </nav>
                     <div className="settings-summary">
                         <span>
-                            {years.currentYear}학년도 {config.grade}학년 · 현재 {config.totalCurrentClasses}반 → 새 학년 {config.totalNewClasses}반 · {METHOD_LABELS[config.assignmentMethod]}
+                            {years.currentYear}학년도 {config.grade}학년 · 현재 {config.totalCurrentClasses}반 → 새 학년 {config.totalNewClasses}반 · {METHOD_SHORT[config.assignmentMethod]}
                             {config.schoolName && ` · ${config.schoolName}`}
                         </span>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowSettings(true)}>
@@ -567,6 +580,7 @@ const App = () => {
                 <SettingsModal
                     config={config}
                     years={years}
+                    students={students}
                     firstRun={firstRun}
                     onSave={handleSaveSettings}
                     onClose={() => { setShowSettings(false); setFirstRun(false); }}

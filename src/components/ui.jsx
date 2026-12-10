@@ -107,7 +107,7 @@ export const ConfirmModal = ({
                 </>
             }
         >
-            <p className="confirm-message">{message}</p>
+            <div className="confirm-message">{message}</div>
             {requireText && (
                 <div className="form-field" style={{ marginTop: '1rem' }}>
                     <label className="field-label" htmlFor="confirm-input">{requireHint}</label>

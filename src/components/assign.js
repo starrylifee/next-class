@@ -41,6 +41,7 @@ export const assignClasses = (students, config) => {
                 boyStartIdx = (classNum - 1) % config.totalNewClasses;
                 girlStartIdx = (classNum - 1) % config.totalNewClasses;
                 break;
+            case 'zigzag':
             case 'staggered':
             default:
                 boyStartIdx = (classNum - 1) % config.totalNewClasses;
@@ -51,8 +52,13 @@ export const assignClasses = (students, config) => {
         const place = (list, startIdx) => {
             list.forEach((student, index) => {
                 let targetClassIdx;
-                if (config.assignmentMethod === 'snake' && classNum % 2 === 0) {
-                    targetClassIdx = config.totalNewClasses - 1 - ((startIdx + index) % config.totalNewClasses);
+                const m = config.totalNewClasses;
+                if (config.assignmentMethod === 'zigzag') {
+                    // 지그재그(S자): 석차 1~m등은 정방향, m+1~2m등은 역방향으로 꺾어 내려가고, 시작 반은 스태거드처럼 돌린다
+                    const round = Math.floor(index / m), pos = index % m;
+                    targetClassIdx = ((round % 2 ? m - 1 - pos : pos) + startIdx) % m;
+                } else if (config.assignmentMethod === 'snake' && classNum % 2 === 0) {
+                    targetClassIdx = m - 1 - ((startIdx + index) % m);
                 } else {
                     targetClassIdx = (startIdx + index) % config.totalNewClasses;
                 }

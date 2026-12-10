@@ -876,6 +876,65 @@ button:disabled {
 .board.is-dense .origin-badge i { display: none; }
 .board.is-dense .chip-rank { min-width: 1rem; font-size: 0.6875rem; }
 
+/* 전체 초기화 */
+.btn-reset { color: var(--danger); }
+.btn-reset:hover:not(:disabled) { background: var(--danger-weak); color: var(--danger); }
+.clear-list { margin: 0.6rem 0 0 1.3rem; color: var(--text); line-height: 1.7; }
+
+/* 설정 모달 탭 */
+.modal-tabs { margin-bottom: 1rem; }
+
+/* 배정 방식 카드 (설정·도움말) */
+.method-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  border: none;
+}
+.method-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+label.method-card { cursor: pointer; }
+label.method-card:hover { border-color: var(--text-3); }
+.method-card.is-active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
+.method-card-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.method-card-head input { width: 16px; height: 16px; accent-color: var(--accent); }
+.method-card-head strong { font-size: 1rem; }
+.method-desc { font-size: 0.875rem; color: var(--text-2); line-height: 1.55; }
+
+.method-diagram { border-collapse: separate; border-spacing: 2px; font-size: 0.8125rem; }
+.method-diagram th { font-weight: 600; color: var(--text-3); padding: 0 0.25rem; font-size: 0.75rem; }
+.method-diagram tbody th { text-align: right; padding-right: 0.4rem; }
+.method-diagram td {
+  width: 2rem;
+  height: 1.6rem;
+  text-align: center;
+  font-weight: 700;
+  border-radius: 3px;
+}
+
+.compare-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.875rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.compare-line .is-best { color: var(--accent); font-weight: 800; }
+
+@media (max-width: 900px) {
+  .method-grid { grid-template-columns: 1fr; }
+}
+
 /* ===== 바닥글 ===== */
 .app-footer {
   padding: 1.25rem 1rem 1.5rem;

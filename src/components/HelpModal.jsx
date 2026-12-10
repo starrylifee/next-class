@@ -1,29 +1,8 @@
 import React from 'react';
 import { Copy } from 'lucide-react';
 import { Modal } from './ui.jsx';
-import { METHOD_LABELS } from './constants.js';
-
-const EXAMPLES = {
-    staggered: [
-        ['1반', '남 가→나→다→라', '여 나→다→라→가'],
-        ['2반', '남 나→다→라→가', '여 다→라→가→나'],
-        ['3반', '남 다→라→가→나', '여 라→가→나→다'],
-    ],
-    simple: [
-        ['모든 반', '1등 가', '2등 나 · 3등 다 · 4등 라 · 5등 다시 가'],
-    ],
-    snake: [
-        ['1반', '1등 가', '2등 나 · 3등 다 · 4등 라'],
-        ['2반', '1등 라', '2등 다 · 3등 나 · 4등 가 (거꾸로)'],
-        ['3반', '1등 다', '2등 라 · 3등 가 · 4등 나'],
-    ],
-};
-
-const TEXT = {
-    staggered: '반마다 남학생과 여학생이 시작하는 반을 다르게 해서 고르게 퍼지게 해요.',
-    simple: '모든 반, 모든 성별이 가반부터 차례로 배정돼요.',
-    snake: '홀수 반은 앞에서부터, 짝수 반은 뒤에서부터 배정해 반별 석차 균형을 맞춰요.',
-};
+import { METHOD_LABELS, METHOD_DESCS, METHOD_ORDER, RECOMMENDED_METHOD } from './constants.js';
+import { MethodDiagram } from './MethodInfo.jsx';
 
 const STEPS = [
     ['설정', '학교 이름·학년·반 수·배정 방식을 정해요.'],
@@ -51,7 +30,7 @@ const copyText = async (text) => {
 };
 
 const HelpModal = ({ method, toast, onClose }) => (
-    <Modal title="도움말" onClose={onClose} width={720}>
+    <Modal title="도움말" onClose={onClose} width={1000}>
         <h4 className="help-heading">진행 순서</h4>
         <ol className="step-list">
             {STEPS.map(([title, desc], i) => (
@@ -80,27 +59,19 @@ const HelpModal = ({ method, toast, onClose }) => (
         <h4 className="help-heading">배정 방식</h4>
         <p className="muted" style={{ marginBottom: '1rem' }}>
             원래 반마다 남녀를 따로 석차순으로 세운 뒤, 아래 방식대로 새 반에 한 명씩 나눠요.
-            전출 예정 학생은 맨 뒤로 가고, 석차가 같으면 이름순이에요. 4개 반 예시예요.
+            전출 예정 학생은 맨 뒤로 가고, 석차가 같으면 이름순이에요.
+            그림은 원래 1~3반 남학생 석차 1~8등이 새 4개 반에 들어가는 모습이에요(실제 배정 규칙으로 계산).
         </p>
-        <div className="help-list">
-            {Object.keys(METHOD_LABELS).map(key => (
-                <section key={key} className={`help-item ${method === key ? 'is-active' : ''}`}>
-                    <h4>
-                        {METHOD_LABELS[key]}
-                        {method === key && <span className="tag tag-accent">지금 쓰는 방식</span>}
-                    </h4>
-                    <p>{TEXT[key]}</p>
-                    <table className="mini-table">
-                        <tbody>
-                            {EXAMPLES[key].map(row => (
-                                <tr key={row[0]}>
-                                    <th>{row[0]}</th>
-                                    <td>{row[1]}</td>
-                                    <td>{row[2]}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
+        <div className="method-grid">
+            {METHOD_ORDER.map(key => (
+                <section key={key} className={`method-card ${method === key ? 'is-active' : ''}`}>
+                    <div className="method-card-head">
+                        <strong>{METHOD_LABELS[key]}</strong>
+                        {key === RECOMMENDED_METHOD && <span className="tag tag-accent">추천</span>}
+                        {method === key && <span className="tag">지금 쓰는 방식</span>}
+                    </div>
+                    <MethodDiagram method={key} />
+                    <p className="method-desc">{METHOD_DESCS[key]}</p>
                 </section>
             ))}
         </div>
