@@ -1,4 +1,5 @@
-import { NEW_CLASS_NAMES } from '../hwpx/index.js';
+import { NEW_CLASS_NAMES } from '../hwpx/build.js';
+import { applySeparation } from './applySeparation.js';
 
 // 배정 알고리즘 (이전 버전 로직 그대로, 화면 밖에서도 쓰려고 순수 함수로 뺐다)
 export const assignClasses = (students, config) => {
@@ -64,9 +65,11 @@ export const assignClasses = (students, config) => {
                 }
                 const autoClass = NEW_CLASS_NAMES[targetClassIdx];
                 const manual = validNew.includes(student.manualClass) ? student.manualClass : null;
+                const adjusted = config.separationPairs?.length && validNew.includes(student.adjustedClass)
+                    ? student.adjustedClass : null;
                 allAssigned.push({
                     ...student,
-                    newClass: manual || autoClass,
+                    newClass: manual || adjusted || autoClass,
                     autoClass,
                     isManual: !!manual,
                 });
@@ -76,6 +79,8 @@ export const assignClasses = (students, config) => {
         place(girls, girlStartIdx);
     }
 
+    // 수동 고정까지 반영한 뒤 분리하고, 모든 통계와 서식은 조정이 끝난 새 반으로 계산한다.
+    const pairChecks = applySeparation(allAssigned, config, validNew);
     const stats = {};
     validNew.forEach(c => {
         stats[c] = { M: 0, F: 0, total: 0, transfer: 0, byOriginalClass: {} };
@@ -94,5 +99,5 @@ export const assignClasses = (students, config) => {
 
     const assignedBoys = allAssigned.filter(s => s.gender === 'M');
     const assignedGirls = allAssigned.filter(s => s.gender === 'F');
-    return { assignedBoys, assignedGirls, allAssigned, stats };
+    return { assignedBoys, assignedGirls, allAssigned, stats, pairChecks };
 };

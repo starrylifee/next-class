@@ -4,25 +4,39 @@ import {
     MAX_CLASSES, METHOD_LABELS, METHOD_DESCS, METHOD_ORDER, METHOD_SHORT, RECOMMENDED_METHOD,
 } from './constants.js';
 import { MethodDiagram, CompareLine, useMethodComparison } from './MethodInfo.jsx';
+import { checkPairs, isBlankPair, studentsForSettings } from '../separation.js';
+import SeparationSettings from './SeparationSettings.jsx';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i + 1);
 
-const SettingsModal = ({ config, years, students = [], firstRun = false, onSave, onClose }) => {
+const SettingsModal = ({ config, years, students = [], firstRun = false, onSave, onClose, initialTab = 'basic', hideNames }) => {
     const [draft, setDraft] = useState(config);
-    const [tab, setTab] = useState('basic');
+    const [tab, setTab] = useState(initialTab);
+    const [masked, setMasked] = useState(hideNames);
     const firstRef = useRef(null);
     useEffect(() => { if (tab === 'basic') firstRef.current?.focus(); }, [tab]);
 
-    const comparison = useMethodComparison(students, draft);
+    const comparison = useMethodComparison(tab === 'method' ? students : [], draft);
 
     const set = (key, value) => setDraft(d => ({ ...d, [key]: value }));
-    const submit = (e) => { e?.preventDefault(); onSave(draft); };
+    const pairs = draft.separationPairs.filter(p => !isBlankPair(p));
+    const submit = (e) => {
+        e?.preventDefault();
+        const next = { ...draft, separationPairs: pairs };
+        const invalid = checkPairs(students, next).find(p => p.status === 'invalid');
+        if (invalid) {
+            setTab('separation');
+            requestAnimationFrame(() => document.querySelector('#settings-form .pair-feedback.is-invalid')?.focus());
+            return;
+        }
+        onSave(next);
+    };
 
     // 엔터는 다음 칸으로. 마지막 칸이나 저장 버튼에서만 저장한다.
     const onKeyDown = (e) => {
         if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
         const t = e.target;
-        if (t.tagName === 'BUTTON' || t.tagName === 'TEXTAREA') return;
+        if (t.tagName !== 'INPUT' && t.tagName !== 'SELECT') return;
         e.preventDefault();
         const fields = Array.from(e.currentTarget.querySelectorAll('input:not([type="radio"]), select, input[type="radio"]:checked'));
         const i = fields.indexOf(t.type === 'radio' ? fields.find(f => f.type === 'radio') : t);
@@ -34,11 +48,11 @@ const SettingsModal = ({ config, years, students = [], firstRun = false, onSave,
         <Modal
             title="설정"
             onClose={onClose}
-            width={tab === 'method' ? 1080 : 680}
+            width={tab === 'method' ? 1080 : tab === 'separation' ? 800 : 680}
             footer={
                 <>
                     <span className="muted footer-hint">
-                        배정 방식: {METHOD_SHORT[draft.assignmentMethod]}
+                        {tab === 'separation' ? `분리 배정 ${pairs.length}쌍` : `배정 방식: ${METHOD_SHORT[draft.assignmentMethod]}`}
                     </span>
                     <button type="button" className="btn btn-ghost" onClick={onClose}>취소</button>
                     <button type="submit" form="settings-form" className="btn btn-primary">저장하기</button>
@@ -52,9 +66,25 @@ const SettingsModal = ({ config, years, students = [], firstRun = false, onSave,
                 <button type="button" role="tab" aria-selected={tab === 'method'} className={tab === 'method' ? 'is-active' : ''} onClick={() => setTab('method')}>
                     배정 방식
                 </button>
+                <button type="button" role="tab" aria-selected={tab === 'separation'} className={tab === 'separation' ? 'is-active' : ''} onClick={() => setTab('separation')}>
+                    분리 배정{pairs.length > 0 && ` (${pairs.length})`}
+                </button>
             </div>
 
             <form id="settings-form" onSubmit={submit} onKeyDown={onKeyDown} className="settings-form">
+                {tab === 'separation' && (masked ? (
+                    <div className="notice row-gap">
+                        이름 가리기가 켜져 있어요.
+                        <button type="button" className="btn-link" onClick={() => setMasked(false)}>이 창에서만 이름 보기</button>
+                    </div>
+                ) : (
+                    <SeparationSettings
+                        config={draft}
+                        students={studentsForSettings(students, config, { ...draft, separationPairs: pairs })}
+                        onChange={value => set('separationPairs', value)}
+                        onGradeChange={grade => set('grade', grade)}
+                    />
+                ))}
                 {tab === 'basic' && (
                     <>
                         {firstRun && (

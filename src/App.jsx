@@ -1,12 +1,13 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
     Users, LayoutGrid, FileText, HelpCircle, MoreHorizontal, RotateCcw, Settings2, Rows3,
-    FileDown, FileUp,
+    FileDown, FileUp, Split,
 } from 'lucide-react';
 import { NEW_CLASS_NAMES } from './hwpx/index.js';
 import { getSchoolYears } from './kst.js';
 import { MAX_CLASSES, METHOD_LABELS, METHOD_SHORT, RECOMMENDED_METHOD } from './components/constants.js';
 import { assignClasses } from './components/assign.js';
+import { clearAdjustments, normalizePairs, studentsForSettings } from './separation.js';
 import { ConfirmModal, Toasts } from './components/ui.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import HelpModal from './components/HelpModal.jsx';
@@ -26,6 +27,7 @@ const DEFAULT_CONFIG = {
     schoolName: '',
     classTeachers: {},
     assignmentMethod: RECOMMENDED_METHOD, // 첫 실행 기본값. 저장된 값은 그대로 쓴다.
+    separationPairs: [],
 };
 
 const clampClasses = (n, fallback) => {
@@ -43,6 +45,7 @@ const normalizeConfig = (c = {}) => ({
     schoolName: c.schoolName || '',
     classTeachers: c.classTeachers && typeof c.classTeachers === 'object' ? c.classTeachers : {},
     assignmentMethod: METHOD_LABELS[c.assignmentMethod] ? c.assignmentMethod : RECOMMENDED_METHOD,
+    separationPairs: normalizePairs(c.separationPairs),
 });
 
 const normalizeStudent = (s) => ({
@@ -54,6 +57,7 @@ const normalizeStudent = (s) => ({
     note: s.note || '',
     isTransfer: !!s.isTransfer,
     manualClass: s.manualClass || null,
+    ...(s.adjustedClass ? { adjustedClass: s.adjustedClass } : {}),
     originalClass: s.originalClass || 1,
 });
 
@@ -91,7 +95,7 @@ const App = () => {
     const [hideNames, setHideNames] = useState(false);
     const [resetKey, setResetKey] = useState(0);
 
-    const [showSettings, setShowSettings] = useState(false);
+    const [settingsTab, setSettingsTab] = useState(null);
     const [firstRun, setFirstRun] = useState(false);
     const [showHelp, setShowHelp] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
@@ -124,7 +128,7 @@ const App = () => {
     }, []);
 
     const commit = useCallback((next) => {
-        const prev = studentsRef.current;
+        const prev = clearAdjustments(studentsRef.current);
         pendingEditRef.current = null;
         pushHistory();
         setStudents(typeof next === 'function' ? next(prev) : next);
@@ -177,7 +181,8 @@ const App = () => {
             pushHistory(pendingEditRef.current);
             pendingEditRef.current = null;
         }
-        setStudents(prev => prev.map(s => (s.id === id ? { ...s, [field]: value } : s)));
+        setStudents(prev => (field === 'note' ? prev : clearAdjustments(prev))
+            .map(s => (s.id === id ? { ...s, [field]: value } : s)));
     }, [pushHistory]);
 
     // ===== 이 PC 기록 지우기 =====
@@ -195,7 +200,7 @@ const App = () => {
         setConfirm(null);
         setActiveTab('input');
         setFirstRun(true);
-        setShowSettings(true);
+        setSettingsTab('basic');
         toast('전체 초기화했어요. 설정부터 다시 정해 주세요.');
     }, [toast]);
 
@@ -210,6 +215,7 @@ const App = () => {
                         <li>학생 명단</li>
                         <li>설정(학교 이름·학년·반 수·배정 방식)</li>
                         <li>반별 담임 이름</li>
+                        <li>분리 배정 조건</li>
                         <li>직접 옮기거나 맞바꾼 내용</li>
                         <li>되돌리기 기록</li>
                         <li>이 PC(브라우저)에 저장된 기록</li>
@@ -259,7 +265,7 @@ const App = () => {
             toast('저장된 기록을 읽지 못했어요. 기존 기록은 지우지 않고 따로 보관했어요.', { type: 'error' });
         } else {
             setFirstRun(true);
-            setShowSettings(true);
+            setSettingsTab('basic');
         }
         setLoaded(true);
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -306,6 +312,9 @@ const App = () => {
     }, [showMenu]);
 
     const processedData = useMemo(() => assignClasses(students, config), [students, config]);
+    const pairCount = processedData.pairChecks.length;
+    const unresolved = processedData.pairChecks.filter(p => p.status !== 'ok').length;
+    const openSeparation = () => setSettingsTab('separation');
 
     // 이름 가리기: "3반-12"처럼 원래 반-번호로 보여 준다.
     const displayName = useCallback((s) => {
@@ -319,26 +328,28 @@ const App = () => {
         const next = normalizeConfig(draft);
         const validNew = NEW_CLASS_NAMES.slice(0, next.totalNewClasses);
         const dropped = students.filter(s => s.originalClass > next.totalCurrentClasses);
-        const nextStudents = students
+        const base = studentsForSettings(students, config, next);
+        const nextStudents = base
             .filter(s => s.originalClass <= next.totalCurrentClasses)
             .map(s => (s.manualClass && !validNew.includes(s.manualClass) ? { ...s, manualClass: null } : s));
         const unpinned = students.filter(s => s.manualClass && !validNew.includes(s.manualClass)
             && s.originalClass <= next.totalCurrentClasses).length;
 
         const before = new Map(processedData.allAssigned.map(s => [s.id, s.newClass]));
-        const after = assignClasses(nextStudents, next).allAssigned;
-        const moved = after.filter(s => before.has(s.id) && before.get(s.id) !== s.newClass).length;
+        const after = assignClasses(nextStudents, next);
+        const moved = after.allAssigned.filter(s => before.has(s.id) && before.get(s.id) !== s.newClass).length;
+        const pairsChanged = JSON.stringify(config.separationPairs) !== JSON.stringify(next.separationPairs);
         const methodChanged = next.assignmentMethod !== config.assignmentMethod;
-        const studentsChanged = dropped.length > 0 || unpinned > 0;
+        const studentsChanged = dropped.length > 0 || unpinned > 0 || base !== students;
 
         const apply = () => {
             pushHistory();
             setConfig(next);
             if (studentsChanged) setStudents(nextStudents);
             if (activeInputClass > next.totalCurrentClasses) setActiveInputClass(1);
-            setShowSettings(false);
+            setSettingsTab(null);
             setFirstRun(false);
-            const impactful = dropped.length || unpinned || moved;
+            const impactful = dropped.length || unpinned || moved || pairsChanged;
             toast('설정을 바꿨어요.', impactful ? { undo: true } : {});
         };
 
@@ -350,6 +361,9 @@ const App = () => {
         if (unpinned) lines.push(`없어지는 새 반에 고정해 둔 ${unpinned}명의 고정이 풀려요.`);
         if (methodChanged && moved) lines.push(`배정 방식이 바뀌어 ${moved}명의 새 반이 달라져요.`);
         else if (moved && !dropped.length) lines.push(`${moved}명의 새 반이 달라져요.`);
+        if (after.pairChecks.some(p => p.status === 'conflict')) {
+            lines.push('분리하지 못한 학생이 있어요. 결과를 받기 전에 새 반 수나 고정을 확인해 주세요.');
+        }
 
         if (lines.length && students.length) {
             setConfirm({
@@ -369,7 +383,7 @@ const App = () => {
         setShowMenu(false);
         setConfirm({
             title: '작업 파일로 내보낼까요?',
-            message: '파일에 학생 이름과 비고가 들어 있어요. 학교에서 정한 곳에만 보관해 주세요.',
+            message: `파일에 학생 이름과 비고${pairCount ? ', 분리 배정 조건' : ''}가 들어 있어요. 학교에서 정한 곳에만 보관해 주세요.`,
             confirmLabel: '내보내기',
             onConfirm: () => {
                 setConfirm(null);
@@ -408,10 +422,10 @@ const App = () => {
             setResetKey(k => k + 1);
             toast(`작업 파일을 불러왔어요. (${data.students.length}명)`, { undo: true });
         };
-        if (students.length) {
+        if (students.length || pairCount) {
             setConfirm({
                 title: '작업 파일을 불러올까요?',
-                message: `지금 명단(${students.length}명)과 설정이 파일 내용(${data.students.length}명)으로 바뀌어요. [되돌리기]로 돌아올 수 있어요.`,
+                message: `지금 명단(${students.length}명)과 설정, 분리 배정(${pairCount}쌍)이 파일 내용(${data.students.length}명, ${data.config.separationPairs.length}쌍)으로 바뀌어요. [되돌리기]로 돌아올 수 있어요.`,
                 confirmLabel: '불러오기',
                 onConfirm: doImport,
             });
@@ -514,7 +528,15 @@ const App = () => {
                             {years.currentYear}학년도 {config.grade}학년 · 현재 {config.totalCurrentClasses}반 → 새 학년 {config.totalNewClasses}반 · {METHOD_SHORT[config.assignmentMethod]}
                             {config.schoolName && ` · ${config.schoolName}`}
                         </span>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowSettings(true)}>
+                        <button
+                            type="button"
+                            className={`btn btn-secondary btn-sm ${unresolved ? 'pair-needs-check' : ''}`}
+                            onClick={openSeparation}
+                        >
+                            <Split size={15} /> 분리 배정
+                            {pairCount > 0 && <span>{unresolved ? `확인 ${unresolved}쌍` : `${pairCount}쌍`}</span>}
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSettingsTab('basic')}>
                             <Settings2 size={15} /> 설정 변경
                         </button>
                     </div>
@@ -553,6 +575,7 @@ const App = () => {
                         canUndo={historyLen > 0}
                         setConfirm={setConfirm}
                         displayName={displayName}
+                        openSeparation={openSeparation}
                     />
                 )}
 
@@ -563,6 +586,7 @@ const App = () => {
                         processedData={processedData}
                         years={years}
                         toast={toast}
+                        openSeparation={openSeparation}
                     />
                 )}
             </main>
@@ -576,21 +600,23 @@ const App = () => {
             </div>
             </footer>
 
-            {showSettings && (
+            {settingsTab && (
                 <SettingsModal
+                    initialTab={settingsTab}
+                    hideNames={hideNames && activeTab === 'board'}
                     config={config}
                     years={years}
                     students={students}
                     firstRun={firstRun}
                     onSave={handleSaveSettings}
-                    onClose={() => { setShowSettings(false); setFirstRun(false); }}
+                    onClose={() => { setSettingsTab(null); setFirstRun(false); }}
                 />
             )}
             {showHelp && (
                 <HelpModal method={config.assignmentMethod} toast={toast} onClose={() => setShowHelp(false)} />
             )}
             {confirm && <ConfirmModal {...confirm} onCancel={() => setConfirm(null)} />}
-            <Toasts toasts={toasts} onDismiss={dismissToast} />
+            {!settingsTab && <Toasts toasts={toasts} onDismiss={dismissToast} />}
         </div>
     );
 };

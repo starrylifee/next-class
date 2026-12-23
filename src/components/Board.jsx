@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Lock, StickyNote, Undo2, Eye, EyeOff, RotateCcw } from 'lucide-react';
 import { NEW_CLASS_NAMES } from '../hwpx/index.js';
 import { OriginBadge } from './ui.jsx';
+import { joinsPair, recordMove } from '../separation.js';
 
 const avgRank = (list) => {
     const ranked = list.filter(s => s.rank > 0);
@@ -11,7 +12,7 @@ const avgRank = (list) => {
 
 const Board = ({
     config, processedData, commit, toast, hideNames, setHideNames,
-    undo, canUndo, setConfirm, displayName,
+    undo, canUndo, setConfirm, displayName, openSeparation,
 }) => {
     const [selectedId, setSelectedId] = useState(null);
     const [dragId, setDragId] = useState(null);
@@ -51,9 +52,19 @@ const Board = ({
         return () => document.removeEventListener('mousedown', onDown);
     }, [popover]);
 
+    const tryMove = (moves) => {
+        const destinations = new Map(moves);
+        if (joinsPair(processedData.pairChecks, destinations)) {
+            toast('분리할 두 학생이 같은 반이 돼요. 다른 반이나 학생을 골라 주세요.', { type: 'error' });
+            return false;
+        }
+        commit(prev => recordMove(prev, all, destinations));
+        return true;
+    };
+
     const moveTo = (student, target) => {
         if (!student || student.newClass === target) return;
-        commit(prev => prev.map(s => (s.id === student.id ? { ...s, manualClass: target } : s)));
+        if (!tryMove([[student.id, target]])) return;
         toast(`${displayName(student)} 학생을 ${target}반으로 옮겼어요.`, { undo: true });
     };
 
@@ -77,11 +88,7 @@ const Board = ({
             setSelectedId(student.id);
             return;
         }
-        commit(prev => prev.map(s => {
-            if (s.id === first.id) return { ...s, manualClass: student.newClass };
-            if (s.id === student.id) return { ...s, manualClass: first.newClass };
-            return s;
-        }));
+        if (!tryMove([[first.id, student.newClass], [student.id, first.newClass]])) return;
         setSelectedId(null);
         toast(`${displayName(first)} ↔ ${displayName(student)} 맞바꿨어요.`, { undo: true });
     };
@@ -120,6 +127,8 @@ const Board = ({
     const totals = classNames.map(c => processedData.stats[c]?.total || 0);
     const boysTotal = all.filter(s => s.gender === 'M').length;
     const manualCount = all.filter(s => s.isManual).length;
+    const adjusted = all.filter(s => !s.isManual && s.newClass !== s.autoClass).length;
+    const conflicts = processedData.pairChecks.filter(p => p.status === 'conflict').length;
     const gap = totals.length ? Math.max(...totals) - Math.min(...totals) : 0;
 
     const renderChip = (s) => (
@@ -163,6 +172,7 @@ const Board = ({
                     <h2 className="section-title">전체 조정</h2>
                     <span className="muted">
                         모두 {all.length}명 · 남 {boysTotal} · 여 {all.length - boysTotal} · 옮긴 학생 {manualCount}명 · 반별 인원 차 {gap}명
+                        {adjusted > 0 && ` · 자동 조정 ${adjusted}명`}
                     </span>
                 </div>
                 <div className="toolbar-right">
@@ -183,6 +193,14 @@ const Board = ({
                     ? `${displayName(byId(selectedId) || {})} 학생을 골랐어요. 맞바꿀 다른 반 학생을 눌러 주세요. (ESC로 취소)`
                     : '학생을 끌어서 다른 반에 놓거나, 두 학생을 차례로 눌러 맞바꿔요. 옮긴 학생은 자물쇠로 표시돼요.'}
             </p>
+
+            {conflicts > 0 && (
+                <div className="check-box row-gap" role="alert">
+                    <strong>분리할 학생 {conflicts}쌍이 같은 반에 있어요.</strong>
+                    새 반 수를 확인하거나 고정한 학생을 옮겨 주세요.
+                    <button type="button" className="btn-link" onClick={openSeparation}>분리 배정 확인</button>
+                </div>
+            )}
 
             {all.length === 0 ? (
                 <div className="panel empty-board">명단을 먼저 넣어 주세요. [1. 명단 입력]에서 넣을 수 있어요.</div>

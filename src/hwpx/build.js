@@ -1,6 +1,7 @@
 // 서식1·2·3 hwpx 조립. 브라우저와 Node 둘 다에서 돈다(템플릿 바이트를 받아 결과 바이트를 돌려준다).
 // 큰 표 세 개는 반 수·인원에 맞춰 새로 짜고, 나머지 문단은 학교 양식 원본을 그대로 쓴다.
 import JSZip from 'jszip';
+import { checkPairs } from '../separation.js';
 
 export const NEW_CLASS_NAMES = ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타'];
 
@@ -404,6 +405,9 @@ export async function buildClassForm(templateBytes, { config, classNum, years, t
 
 // 결과: 서식1 + 원래 반별 서식2 + 새 반별 서식3
 export async function buildResult(templateBytes, { config, assigned, years }) {
+    if (checkPairs(assigned, config).some(pair => pair.status !== 'ok')) {
+        throw new Error('분리 배정에서 확인이 필요한 학생이 있어요.');
+    }
     const tpl = await openTemplate(templateBytes);
     const bfs = new BorderFills(tpl.header);
     const nCur = config.totalCurrentClasses, nNew = config.totalNewClasses;

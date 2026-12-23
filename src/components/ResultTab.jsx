@@ -297,11 +297,26 @@ const TABS = [
     { key: 'f3', label: '서식 3 가출석부' },
 ];
 
-const ResultTab = ({ config, students, processedData, years, toast }) => {
+const ResultTab = ({ config, students, processedData, years, toast, openSeparation }) => {
     const [tab, setTab] = useState('f1');
     const [busy, setBusy] = useState(false);
     const newNames = NEW_CLASS_NAMES.slice(0, config.totalNewClasses);
     const checks = buildChecks(config, students);
+    const unresolved = processedData.pairChecks.filter(p => p.status !== 'ok');
+
+    // Ctrl+P로도 확인 전 명단이 나가지 않도록 서식 자체를 그리지 않는다.
+    if (unresolved.length) {
+        const conflicts = unresolved.filter(p => p.status === 'conflict').length;
+        return (
+            <div className="panel result-blocked no-print" role="alert">
+                <h2 className="section-title">분리 배정 {unresolved.length}쌍을 확인해 주세요</h2>
+                {unresolved.length > conflicts && <p>명단과 일치하지 않는 학생이 있어요. 학년·반·이름과 동명이인의 출석번호를 확인해 주세요.</p>}
+                {conflicts > 0 && <p>분리할 학생 {conflicts}쌍이 같은 반에 있어요. 새 학년 반 수나 전체 조정에서 고정한 학생을 확인해 주세요.</p>}
+                <p>모든 쌍이 서로 다른 반에 배정되면 서식을 인쇄하거나 hwpx로 받을 수 있어요.</p>
+                <button type="button" className="btn btn-primary" onClick={openSeparation}>분리 배정 확인</button>
+            </div>
+        );
+    }
 
     const download = async () => {
         setBusy(true);

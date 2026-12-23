@@ -66,7 +66,7 @@ export const MethodDiagram = ({ method }) => {
 const spread = (values) => (values.length ? Math.max(...values) - Math.min(...values) : 0);
 
 export const compareMethod = (students, config, method) => {
-    const pure = students.map(s => ({ ...s, manualClass: null }));
+    const pure = students.map(s => ({ ...s, manualClass: null, adjustedClass: null }));
     const { allAssigned, stats } = assignClasses(pure, { ...config, assignmentMethod: method });
     const names = NEW_CLASS_NAMES.slice(0, config.totalNewClasses);
 

@@ -41,6 +41,16 @@ const HelpModal = ({ method, toast, onClose }) => (
             ))}
         </ol>
 
+        <h4 className="help-heading">같은 반에 배정하지 않을 학생이 있을 때</h4>
+        <p className="muted">
+            [분리 배정]에서 현재 학년과 두 학생의 원래 반·이름을 입력하고 저장해 주세요. 명단을 받기 전에도 미리 등록할 수 있어요.
+            같은 반에 동명이인이 있으면 출석번호를 함께 적어요. 한 학생을 여러 쌍에 등록할 수도 있어요.
+        </p>
+        <p className="muted">
+            같은 반이 된 두 학생 중 한 명을 다른 반의 석차가 비슷한 학생과 맞바꿔요. 교환이 어려우면 반별 인원이 달라질 수 있어요.
+            명단에서 찾지 못했거나 고정 때문에 분리하지 못한 쌍은 결과를 받기 전에 확인해 주세요.
+        </p>
+
         <h4 className="help-heading">담임 선생님께 보낼 안내 문구</h4>
         <div className="message-box">
             <p>{TEACHER_MESSAGE}</p>
